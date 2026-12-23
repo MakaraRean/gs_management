@@ -71,7 +71,7 @@ class LocalTime
     }
 
     /**
-     * SQL for the local calendar date of a UTC datetime column, on MySQL/MariaDB or SQLite.
+     * SQL for the local calendar date of a UTC datetime column, on MySQL/MariaDB, PostgreSQL, or SQLite.
      *
      * Uses the zone's current UTC offset, which is exact for zones without
      * daylight saving time, such as Asia/Phnom_Penh.
@@ -80,9 +80,11 @@ class LocalTime
     {
         $offset = self::today()->getOffset();
 
-        return DB::connection()->getDriverName() === 'sqlite'
-            ? sprintf("DATE(%s, '%+d seconds')", $column, $offset)
-            : sprintf('DATE(DATE_ADD(%s, INTERVAL %d SECOND))', $column, $offset);
+        return match (DB::connection()->getDriverName()) {
+            'sqlite' => sprintf("DATE(%s, '%+d seconds')", $column, $offset),
+            'pgsql' => sprintf("(%s + INTERVAL '%d seconds')::date", $column, $offset),
+            default => sprintf('DATE(DATE_ADD(%s, INTERVAL %d SECOND))', $column, $offset),
+        };
     }
 
     private static function localDay(CarbonInterface|string $day): CarbonInterface

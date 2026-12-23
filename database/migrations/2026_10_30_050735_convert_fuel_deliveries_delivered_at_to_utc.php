@@ -30,9 +30,11 @@ return new class extends Migration
 
     private function shiftDeliveredAt(int $hours): void
     {
-        $shifted = DB::getDriverName() === 'sqlite'
-            ? sprintf("DATETIME(delivered_at, '%+d hours')", $hours)
-            : sprintf('DATE_ADD(delivered_at, INTERVAL %d HOUR)', $hours);
+        $shifted = match (DB::getDriverName()) {
+            'sqlite' => sprintf("DATETIME(delivered_at, '%+d hours')", $hours),
+            'pgsql' => sprintf("delivered_at + INTERVAL '%d hours'", $hours),
+            default => sprintf('DATE_ADD(delivered_at, INTERVAL %d HOUR)', $hours),
+        };
 
         DB::table('fuel_deliveries')
             ->where(fn ($query) => $query

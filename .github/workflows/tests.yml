@@ -13,6 +13,7 @@ on:
       - main
       - master
       - workos
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -90,6 +91,7 @@ jobs:
         uses: shivammathur/setup-php@7c071dfe9dc99bdf297fa79cb49ea005b9fcadbc # v2
         with:
           php-version: '8.5'
+          extensions: pdo_pgsql
           tools: composer:v2
           coverage: none
 
@@ -101,10 +103,50 @@ jobs:
         # Secrets, not variables: Actions logs are public and print variable values.
         env:
           APP_ENV: production
-          DB_CONNECTION: mysql
-          DB_HOST: ${{ secrets.DB_HOST }}
-          DB_PORT: ${{ secrets.DB_PORT }}
-          DB_DATABASE: ${{ secrets.DB_DATABASE }}
-          DB_USERNAME: ${{ secrets.DB_USERNAME }}
-          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
-          MYSQL_ATTR_SSL_CA: database/certs/aiven-ca.pem
+          DB_CONNECTION: pgsql
+          DB_URL: ${{ secrets.DB_URL }}
+          DB_SSLMODE: require
+
+  # Migrates the staging database after a push to develop or a manual dispatch.
+  migrate-staging:
+    needs: ci
+    # Run even when tests fail, so the check fails instead of being skipped.
+    if: ${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/develop') || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: Staging
+    concurrency:
+      group: staging-migrations
+      cancel-in-progress: false
+
+    steps:
+      - name: Require passing tests
+        if: ${{ needs.ci.result != 'success' }}
+        run: |
+          echo "Tests did not pass (${{ needs.ci.result }}), so the staging database was not migrated."
+          exit 1
+
+      - name: Checkout code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@7c071dfe9dc99bdf297fa79cb49ea005b9fcadbc # v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_pgsql
+          tools: composer:v2
+          coverage: none
+
+      - name: Install Dependencies
+        run: composer install --no-interaction --prefer-dist --no-dev --optimize-autoloader
+
+      - name: Run Migrations
+        run: php artisan migrate --force --no-interaction
+        # Secrets, not variables: Actions logs are public and print variable values.
+        env:
+          APP_ENV: staging
+          DB_CONNECTION: pgsql
+          DB_URL: ${{ secrets.DB_URL }}
+          DB_SSLMODE: require
